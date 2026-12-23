@@ -16,8 +16,10 @@ import {
   Layers,
 } from "lucide-react";
 import { useAppStore } from "@/store/useAppStore";
-import { getInitials } from "@/lib/utils";
+import { getInitials, isImageUrl } from "@/lib/utils";
 import { toast } from "sonner";
+
+const QUICK_EMOJIS = ["🥰", "👍", "😂", "😎", "🥺", "🙏", "😁"];
 
 export default function ShareModal() {
   const router = useRouter();
@@ -27,11 +29,20 @@ export default function ShareModal() {
 
   const [friends, setFriends] = useState([]);
   const [loadingFriends, setLoadingFriends] = useState(false);
+  const [selectedFriends, setSelectedFriends] = useState([]);
+  const [messageText, setMessageText] = useState("");
+  const [createGroup, setCreateGroup] = useState(false);
+  const [sending, setSending] = useState(false);
 
   useEffect(() => {
-    if (!video) return;
+    if (!video) {
+      setSelectedFriends([]);
+      setMessageText("");
+      setCreateGroup(false);
+      return;
+    }
     setLoadingFriends(true);
-    fetch("/api/users?limit=4")
+    fetch("/api/users?limit=6")
       .then((r) => (r.ok ? r.json() : { users: [] }))
       .then((d) => setFriends((d.users || []).filter((u) => u._id !== user?._id).slice(0, 3)))
       .catch(() => setFriends([]))
@@ -48,7 +59,7 @@ export default function ShareModal() {
 
   async function recordShare() {
     if (video._id && /^[a-fA-F0-9]{24}$/.test(video._id)) {
-      fetch(`/api/videos/${video._id}/share`, { method: "POST" }).catch(() => {});
+      fetch(`/api/videos/${video._id}/share`, { method: "POST" }).catch(() => { });
     }
   }
 
@@ -63,42 +74,69 @@ export default function ShareModal() {
     }
   }
 
-  async function handleSendToFriend(friend) {
+  function toggleFriend(friend) {
     if (!user) {
       toast.info("Log in to send videos to friends");
       return;
     }
-    try {
-      const convRes = await fetch("/api/conversations", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ participantId: friend._id }),
-      });
-      const convData = await convRes.json();
-      if (!convRes.ok || !convData?.conversation?._id) {
-        throw new Error(convData.error || "Could not open chat");
-      }
+    setSelectedFriends((prev) => {
+      const exists = prev.some((f) => f._id === friend._id);
+      if (exists) return prev.filter((f) => f._id !== friend._id);
+      return [...prev, friend];
+    });
+  }
 
-      const msgRes = await fetch("/api/messages", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          conversationId: convData.conversation._id,
-          type: "video",
-          text: `${video.caption || "Shared a video"}\n${shareUrl}`,
-          mediaUrl: video.thumbnailUrl || video.videoUrl || "",
-        }),
-      });
-      const msgData = await msgRes.json();
-      if (!msgRes.ok) {
-        throw new Error(msgData.error || "Could not send message");
-      }
+  async function handleSendSelected() {
+    if (!user) {
+      toast.info("Log in to send videos to friends");
+      return;
+    }
+    if (selectedFriends.length === 0) return;
+
+    setSending(true);
+    try {
+      const textBody = `${messageText.trim() || video.caption || "Shared a video"}\n${shareUrl}`;
+      const mediaUrl = video.thumbnailUrl || video.videoUrl || "";
+
+      await Promise.all(
+        selectedFriends.map(async (friend) => {
+          const convRes = await fetch("/api/conversations", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ participantId: friend._id }),
+          });
+          const convData = await convRes.json();
+          if (!convRes.ok || !convData?.conversation?._id) {
+            throw new Error(convData.error || `Could not open chat with @${friend.username}`);
+          }
+          const msgRes = await fetch("/api/messages", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              conversationId: convData.conversation._id,
+              type: "video",
+              text: textBody,
+              mediaUrl,
+            }),
+          });
+          const msgData = await msgRes.json();
+          if (!msgRes.ok) {
+            throw new Error(msgData.error || "Could not send message");
+          }
+        })
+      );
 
       await recordShare();
-      toast.success(`Video sent to @${friend.username}'s inbox!`);
+      toast.success(
+        selectedFriends.length === 1
+          ? `Sent to @${selectedFriends[0].username}!`
+          : `Sent to ${selectedFriends.length} friends!`
+      );
       closeShare();
     } catch (err) {
       toast.error(err.message || "Could not send to friend");
+    } finally {
+      setSending(false);
     }
   }
 
@@ -205,30 +243,59 @@ export default function ShareModal() {
 
           {loadingFriends
             ? [1, 2, 3].map((i) => (
-                <div key={i} className="flex flex-col items-center gap-1.5">
-                  <div className="h-12 w-12 rounded-full bg-[#2c2c2e] animate-pulse" />
-                  <div className="h-2.5 w-10 rounded bg-[#2c2c2e] animate-pulse" />
+              <div key={i} className="flex flex-col items-center gap-1.5">
+                <div className="h-12 w-12 rounded-full bg-[#2c2c2e] animate-pulse" />
+                <div className="h-2.5 w-10 rounded bg-[#2c2c2e] animate-pulse" />
+              </div>
+            ))
+            : friends.map((f) => (
+              <button
+                key={f._id}
+                type="button"
+                onClick={() => handleSendToFriend(f)}
+                className="flex flex-col items-center gap-1.5 group cursor-pointer"
+              >
+                <div className="h-12 w-12 rounded-full overflow-hidden bg-[#2c2c2e] border border-white/10 flex items-center justify-center text-xs font-bold text-white group-hover:scale-105 transition-transform">
+                  {f.avatar ? (
+                    <img src={f.avatar} alt={f.username} className="h-full w-full object-cover" />
+                  ) : (
+                    getInitials(f.displayName || f.username)
+                  )}
                 </div>
               ))
-            : friends.map((f) => (
-                <button
-                  key={f._id}
-                  type="button"
-                  onClick={() => handleSendToFriend(f)}
-                  className="flex flex-col items-center gap-1.5 group cursor-pointer"
-                >
-                  <div className="h-12 w-12 rounded-full overflow-hidden bg-[#2c2c2e] border border-white/10 flex items-center justify-center text-xs font-bold text-white group-hover:scale-105 transition-transform">
-                    {f.avatar ? (
-                      <img src={f.avatar} alt={f.username} className="h-full w-full object-cover" />
-                    ) : (
-                      getInitials(f.displayName || f.username)
-                    )}
-                  </div>
-                  <span className="text-[11px] text-zinc-300 truncate max-w-[60px]">
-                    {f.username}
-                  </span>
-                </button>
-              ))}
+            : friends.map((f) => {
+                const isSelected = selectedFriends.some((sf) => sf._id === f._id);
+                return (
+                  <button
+                    key={f._id}
+                    type="button"
+                    onClick={() => toggleFriend(f)}
+                    className="flex flex-col items-center gap-1.5 group cursor-pointer"
+                  >
+                    <div
+                      className={`relative h-12 w-12 rounded-full overflow-hidden bg-[#2c2c2e] flex items-center justify-center text-xs font-bold text-white transition-transform group-hover:scale-105 ${
+                        isSelected ? "ring-2 ring-[#FE2C55] ring-offset-2 ring-offset-[#1c1c1e]" : "border border-white/10"
+                      }`}
+                    >
+                      {f.avatar ? (
+                        <img src={f.avatar} alt={f.username} className="h-full w-full object-cover" />
+                      ) : (
+                        getInitials(f.displayName || f.username)
+                      )}
+                      {isSelected && (
+                        <div className="absolute inset-0 bg-[#FE2C55]/35 flex items-center justify-center">
+                          <span className="h-5 w-5 rounded-full bg-[#FE2C55] text-white text-[11px] font-bold flex items-center justify-center">
+                            ✓
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                    <span className="text-[11px] text-zinc-300 truncate max-w-[60px]">
+                      {f.username}
+                    </span>
+                  </button>
+                );
+              })}
 
           <button
             type="button"
@@ -245,7 +312,74 @@ export default function ShareModal() {
           </button>
         </div>
 
-        {/* Row 2: Copy link, WhatsApp, Status, Instagram, Friends */}
+        {/* When friend(s) selected: TikTok-style Message + Emoji + Group + Send (N) panel */}
+        {selectedFriends.length > 0 ? (
+          <div className="space-y-4 pt-1">
+            <div className="flex items-start gap-3">
+              <textarea
+                rows={2}
+                value={messageText}
+                onChange={(e) => setMessageText(e.target.value)}
+                placeholder="Write a message..."
+                className="flex-1 bg-transparent text-sm text-white placeholder:text-zinc-500 focus:outline-none resize-none py-1"
+              />
+              <div className="w-12 h-16 rounded-lg overflow-hidden bg-black border border-white/10 shrink-0">
+                {video.thumbnailUrl || isImageUrl(video.videoUrl) ? (
+                  <img
+                    src={video.thumbnailUrl || video.videoUrl}
+                    alt=""
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <video
+                    src={video.videoUrl}
+                    muted
+                    playsInline
+                    preload="metadata"
+                    className="h-full w-full object-cover"
+                  />
+                )}
+              </div>
+            </div>
+
+            {/* Quick Emoji Row */}
+            <div className="flex items-center justify-between px-1">
+              {QUICK_EMOJIS.map((emoji) => (
+                <button
+                  key={emoji}
+                  type="button"
+                  onClick={() => setMessageText((m) => `${m}${emoji}`)}
+                  className="text-2xl hover:scale-125 transition-transform cursor-pointer"
+                >
+                  {emoji}
+                </button>
+              ))}
+            </div>
+
+            {/* Create group chat toggle */}
+            <label className="flex items-center gap-2.5 text-xs text-zinc-300 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={createGroup}
+                onChange={(e) => setCreateGroup(e.target.checked)}
+                className="h-4 w-4 rounded-full accent-[#FE2C55]"
+              />
+              <span>Create group chat with friends</span>
+            </label>
+
+            {/* Full-width pink Send (N) button */}
+            <button
+              type="button"
+              disabled={sending}
+              onClick={handleSendSelected}
+              className="w-full py-3 rounded-xl bg-[#FE2C55] hover:bg-[#e5234b] disabled:opacity-60 text-white text-sm font-bold transition-colors cursor-pointer"
+            >
+              {sending ? "Sending..." : `Send (${selectedFriends.length})`}
+            </button>
+          </div>
+        ) : (
+          <>
+            {/* Row 2: Copy link, WhatsApp, Status, Instagram, Friends */}
         <div className="grid grid-cols-5 gap-2">
           <button
             type="button"
@@ -383,6 +517,8 @@ export default function ShareModal() {
             <span className="text-[11px] text-zinc-300 text-center leading-tight">Duet</span>
           </button>
         </div>
+          </>
+        )}
       </div>
     </div>
   );
