@@ -3,6 +3,7 @@ import { mkdir, writeFile } from "fs/promises";
 import path from "path";
 import crypto from "crypto";
 import { requireAuth } from "@/lib/session";
+import { uploadBufferToCloudinary, isReadOnlyServerless } from "@/lib/cloudinary";
 
 const ALLOWED_TYPES = {
   "video/mp4": ".mp4",
@@ -41,7 +42,6 @@ export async function POST(req) {
       return NextResponse.json({ error: "Please select a video file" }, { status: 400 });
     }
 
-    // Strip MIME codec params (e.g. "video/webm;codecs=vp9" -> "video/webm")
     const baseMime = String(file.type || "").split(";")[0].trim().toLowerCase();
     const rawExt = path.extname(file.name || "").toLowerCase();
     const ext = ALLOWED_TYPES[baseMime] || (ALLOWED_EXTS.has(rawExt) ? rawExt : null);
@@ -58,17 +58,47 @@ export async function POST(req) {
       return NextResponse.json({ error: "File exceeds 100 MB limit" }, { status: 400 });
     }
 
+    const buffer = Buffer.from(arrayBuffer);
+
+    // 1. Prefer Cloudinary in production (required on Vercel read-only filesystem)
+    const isImg = baseMime.startsWith("image/") || [".jpg", ".jpeg", ".jfif", ".png", ".webp", ".gif", ".avif", ".bmp"].includes(ext);
+    const cldResult = await uploadBufferToCloudinary(buffer, {
+      folder: isImg ? "vibesphere/images" : "vibesphere/videos",
+      resourceType: isImg ? "image" : "video",
+    });
+
+    if (cldResult?.secure_url) {
+      return NextResponse.json({
+        url: cldResult.secure_url,
+        mimeType: file.type,
+        size: arrayBuffer.byteLength,
+        storage: "cloudinary",
+      });
+    }
+
+    if (isReadOnlyServerless()) {
+      return NextResponse.json(
+        {
+          error:
+            "Cloud storage not configured. Add CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET in Vercel Environment Variables and redeploy.",
+        },
+        { status: 503 }
+      );
+    }
+
+    // 2. Local development fallback
     const uploadDir = path.join(process.cwd(), "public", "uploads", "videos");
     await mkdir(uploadDir, { recursive: true });
 
     const filename = `vid-${user._id}-${crypto.randomBytes(6).toString("hex")}${ext}`;
     const filePath = path.join(uploadDir, filename);
-    await writeFile(filePath, Buffer.from(arrayBuffer));
+    await writeFile(filePath, buffer);
 
     return NextResponse.json({
       url: `/uploads/videos/${filename}`,
       mimeType: file.type,
       size: arrayBuffer.byteLength,
+      storage: "local",
     });
   } catch (err) {
     return NextResponse.json(

@@ -325,7 +325,9 @@ export default function CreatePage() {
         const upData = await upRes.json();
         setUploading(false);
         if (!upRes.ok) throw new Error(upData.error || "Video upload failed");
-        finalUrl = `${window.location.origin}${upData.url}`;
+        finalUrl = /^https?:\/\//i.test(upData.url)
+          ? upData.url
+          : `${window.location.origin}${upData.url}`;
       }
 
       if (!finalUrl) {

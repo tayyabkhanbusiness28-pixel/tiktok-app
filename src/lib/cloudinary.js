@@ -59,3 +59,26 @@ export function verifyCloudinaryWebhook(bodyString, timestamp, signature) {
     .digest("hex");
   return expected === signature;
 }
+
+export function uploadBufferToCloudinary(buffer, { folder = "vibesphere/videos", resourceType = "auto" } = {}) {
+  const cld = getCloudinary();
+  if (!cld) return Promise.resolve(null);
+
+  return new Promise((resolve, reject) => {
+    const stream = cld.uploader.upload_stream(
+      {
+        folder,
+        resource_type: resourceType,
+      },
+      (error, result) => {
+        if (error) return reject(error);
+        resolve(result);
+      }
+    );
+    stream.end(buffer);
+  });
+}
+
+export function isReadOnlyServerless() {
+  return Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+}

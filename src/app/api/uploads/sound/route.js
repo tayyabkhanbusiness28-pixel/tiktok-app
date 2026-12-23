@@ -3,6 +3,7 @@ import { mkdir, writeFile } from "fs/promises";
 import path from "path";
 import crypto from "crypto";
 import { requireAuth } from "@/lib/session";
+import { uploadBufferToCloudinary, isReadOnlyServerless } from "@/lib/cloudinary";
 
 const ALLOWED_TYPES = {
   "audio/mpeg": ".mp3",
@@ -29,18 +30,41 @@ export async function POST(req) {
       return NextResponse.json({ error: "Please select an audio file" }, { status: 400 });
     }
 
-    const ext = ALLOWED_TYPES[file.type] || ".mp3";
+    const baseMime = String(file.type || "").split(";")[0].trim().toLowerCase();
+    const ext = ALLOWED_TYPES[baseMime] || ".mp3";
     const arrayBuffer = await file.arrayBuffer();
     if (arrayBuffer.byteLength > MAX_BYTES) {
       return NextResponse.json({ error: "Audio file must be 20 MB or smaller" }, { status: 400 });
+    }
+
+    const buffer = Buffer.from(arrayBuffer);
+    const cldResult = await uploadBufferToCloudinary(buffer, {
+      folder: "vibesphere/sounds",
+      resourceType: "video",
+    });
+
+    if (cldResult?.secure_url) {
+      return NextResponse.json({
+        url: cldResult.secure_url,
+        title: file.name.replace(/\.[^.]+$/, "").slice(0, 80) || "Custom Sound",
+      });
+    }
+
+    if (isReadOnlyServerless()) {
+      return NextResponse.json(
+        {
+          error:
+            "Cloud storage not configured. Add CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET in Vercel Environment Variables and redeploy.",
+        },
+        { status: 503 }
+      );
     }
 
     const uploadDir = path.join(process.cwd(), "public", "uploads", "sounds");
     await mkdir(uploadDir, { recursive: true });
 
     const filename = `snd-${user._id}-${crypto.randomBytes(6).toString("hex")}${ext}`;
-    const filePath = path.join(uploadDir, filename);
-    await writeFile(filePath, Buffer.from(arrayBuffer));
+    await writeFile(path.join(uploadDir, filename), buffer);
 
     return NextResponse.json({
       url: `/uploads/sounds/${filename}`,

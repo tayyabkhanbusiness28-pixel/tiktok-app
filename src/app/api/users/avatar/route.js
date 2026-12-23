@@ -5,6 +5,7 @@ import crypto from "crypto";
 import { connectDB } from "@/lib/db";
 import User from "@/models/User";
 import { requireAuth } from "@/lib/session";
+import { uploadBufferToCloudinary, isReadOnlyServerless } from "@/lib/cloudinary";
 
 const ALLOWED_TYPES = {
   "image/jpeg": ".jpg",
@@ -29,7 +30,8 @@ export async function POST(req) {
       return NextResponse.json({ error: "Please select an image file" }, { status: 400 });
     }
 
-    const ext = ALLOWED_TYPES[file.type];
+    const baseMime = String(file.type || "").split(";")[0].trim().toLowerCase();
+    const ext = ALLOWED_TYPES[baseMime];
     if (!ext) {
       return NextResponse.json(
         { error: "Only JPG, PNG, WebP, and GIF images are allowed" },
@@ -42,14 +44,31 @@ export async function POST(req) {
       return NextResponse.json({ error: "Image must be 5 MB or smaller" }, { status: 400 });
     }
 
-    const uploadDir = path.join(process.cwd(), "public", "uploads", "profiles");
-    await mkdir(uploadDir, { recursive: true });
+    const buffer = Buffer.from(arrayBuffer);
+    let publicUrl = null;
 
-    const filename = `${kind}-${user._id}-${crypto.randomBytes(6).toString("hex")}${ext}`;
-    const filePath = path.join(uploadDir, filename);
-    await writeFile(filePath, Buffer.from(arrayBuffer));
+    const cldResult = await uploadBufferToCloudinary(buffer, {
+      folder: "vibesphere/profiles",
+      resourceType: "image",
+    });
 
-    const publicUrl = `/uploads/profiles/${filename}`;
+    if (cldResult?.secure_url) {
+      publicUrl = cldResult.secure_url;
+    } else if (isReadOnlyServerless()) {
+      return NextResponse.json(
+        {
+          error:
+            "Cloud storage not configured. Add CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET in Vercel Environment Variables and redeploy.",
+        },
+        { status: 503 }
+      );
+    } else {
+      const uploadDir = path.join(process.cwd(), "public", "uploads", "profiles");
+      await mkdir(uploadDir, { recursive: true });
+      const filename = `${kind}-${user._id}-${crypto.randomBytes(6).toString("hex")}${ext}`;
+      await writeFile(path.join(uploadDir, filename), buffer);
+      publicUrl = `/uploads/profiles/${filename}`;
+    }
 
     await connectDB();
     const updateField = kind === "cover" ? { coverImage: publicUrl } : { avatar: publicUrl, image: publicUrl };

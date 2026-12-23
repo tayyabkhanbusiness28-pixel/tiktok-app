@@ -5,6 +5,7 @@ import crypto from "crypto";
 import { connectDB } from "@/lib/db";
 import Sound from "@/models/Sound";
 import { requireAuth } from "@/lib/session";
+import { uploadBufferToCloudinary, isReadOnlyServerless } from "@/lib/cloudinary";
 
 const ALLOWED_EXTENSIONS = {
   "audio/mpeg": ".mp3",
@@ -44,8 +45,9 @@ export async function POST(req) {
       );
     }
 
+    const baseMime = String(file.type || "").split(";")[0].trim().toLowerCase();
     const ext =
-      ALLOWED_EXTENSIONS[file.type] ||
+      ALLOWED_EXTENSIONS[baseMime] ||
       path.extname(file.name || "").toLowerCase() ||
       ".mp4";
 
@@ -61,14 +63,33 @@ export async function POST(req) {
       return NextResponse.json({ error: "File must be 100 MB or smaller" }, { status: 400 });
     }
 
-    const uploadDir = path.join(process.cwd(), "public", "uploads", "sounds");
-    await mkdir(uploadDir, { recursive: true });
+    const buffer = Buffer.from(arrayBuffer);
+    let publicUrl = null;
 
-    const filename = `snd-${user._id}-${crypto.randomBytes(6).toString("hex")}${ext}`;
-    const filePath = path.join(uploadDir, filename);
-    await writeFile(filePath, Buffer.from(arrayBuffer));
+    // Cloudinary stores audio under resource_type "video"
+    const cldResult = await uploadBufferToCloudinary(buffer, {
+      folder: "vibesphere/sounds",
+      resourceType: "video",
+    });
 
-    const publicUrl = `/uploads/sounds/${filename}`;
+    if (cldResult?.secure_url) {
+      publicUrl = cldResult.secure_url;
+    } else if (isReadOnlyServerless()) {
+      return NextResponse.json(
+        {
+          error:
+            "Cloud storage not configured. Add CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET in Vercel Environment Variables and redeploy.",
+        },
+        { status: 503 }
+      );
+    } else {
+      const uploadDir = path.join(process.cwd(), "public", "uploads", "sounds");
+      await mkdir(uploadDir, { recursive: true });
+      const filename = `snd-${user._id}-${crypto.randomBytes(6).toString("hex")}${ext}`;
+      await writeFile(path.join(uploadDir, filename), buffer);
+      publicUrl = `/uploads/sounds/${filename}`;
+    }
+
     const baseName = (file.name || "Extracted Sound").replace(/\.[^.]+$/, "").slice(0, 80);
     const title = customTitle || baseName || "Original Sound";
     const artist = customArtist || user.displayName || user.username || "Creator";
@@ -94,7 +115,7 @@ export async function POST(req) {
           _id: String(sound._id),
         },
         url: publicUrl,
-        sourceType: file.type?.startsWith("video/") ? "video" : "audio",
+        sourceType: baseMime.startsWith("video/") ? "video" : "audio",
       },
       { status: 201 }
     );
