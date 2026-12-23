@@ -106,17 +106,71 @@ async function start() {
       io.to(`user:${toUserId}`).emit("call:ended", { fromUserId: userId, roomName });
     });
 
-    // LIVE stream comments & reactions
-    socket.on("live:join", ({ roomName }) => {
-      if (roomName) socket.join(`live:${roomName}`);
+    // LIVE stream real-time events (scoped strictly to roomName)
+    socket.on("live:join", ({ roomName, liveId }) => {
+      if (!roomName) return;
+      socket.join(`live:${roomName}`);
+      const room = io.sockets.adapter.rooms.get(`live:${roomName}`);
+      const count = room ? room.size : 1;
+      io.to(`live:${roomName}`).emit("live:viewer-joined", { userId, liveId, roomName });
+      io.to(`live:${roomName}`).emit("live:viewer-count", { roomName, liveId, count });
+    });
+
+    socket.on("live:leave", ({ roomName, liveId }) => {
+      if (!roomName) return;
+      socket.leave(`live:${roomName}`);
+      const room = io.sockets.adapter.rooms.get(`live:${roomName}`);
+      const count = room ? room.size : 0;
+      io.to(`live:${roomName}`).emit("live:viewer-left", { userId, liveId, roomName });
+      io.to(`live:${roomName}`).emit("live:viewer-count", { roomName, liveId, count });
+    });
+
+    socket.on("live:started", ({ roomName, stream }) => {
+      if (roomName) io.emit("live:started", { roomName, stream });
+    });
+
+    socket.on("live:ended", ({ roomName, liveId, summary }) => {
+      if (roomName) io.to(`live:${roomName}`).emit("live:ended", { roomName, liveId, summary });
     });
 
     socket.on("live:comment", ({ roomName, comment }) => {
       if (roomName) io.to(`live:${roomName}`).emit("live:comment", comment);
     });
 
-    socket.on("live:gift", ({ roomName, gift }) => {
-      if (roomName) io.to(`live:${roomName}`).emit("live:gift", gift);
+    socket.on("live:comment-deleted", ({ roomName, commentId }) => {
+      if (roomName) io.to(`live:${roomName}`).emit("live:comment-deleted", { commentId });
+    });
+
+    socket.on("live:comment-pinned", ({ roomName, comment }) => {
+      if (roomName) io.to(`live:${roomName}`).emit("live:comment-pinned", { comment });
+    });
+
+    socket.on("live:like", ({ roomName, likesCount }) => {
+      if (roomName) io.to(`live:${roomName}`).emit("live:like", { userId, likesCount });
+    });
+
+    socket.on("live:gift", ({ roomName, gift, senderUsername, quantity }) => {
+      if (roomName) io.to(`live:${roomName}`).emit("live:gift", { gift, senderUsername, quantity });
+    });
+
+    socket.on("live:guest-invitation", ({ toUserId, roomName, liveId, hostUsername }) => {
+      if (toUserId) io.to(`user:${toUserId}`).emit("live:guest-invitation", { roomName, liveId, hostUsername });
+    });
+
+    socket.on("live:guest-accepted", ({ roomName, guest }) => {
+      if (roomName) io.to(`live:${roomName}`).emit("live:guest-accepted", { guest });
+    });
+
+    socket.on("live:guest-rejected", ({ roomName, userId: guestId }) => {
+      if (roomName) io.to(`live:${roomName}`).emit("live:guest-rejected", { userId: guestId });
+    });
+
+    socket.on("live:guest-removed", ({ roomName, userId: guestId }) => {
+      if (roomName) io.to(`live:${roomName}`).emit("live:guest-removed", { userId: guestId });
+    });
+
+    socket.on("live:moderation-update", ({ roomName, payload }) => {
+      if (roomName) io.to(`live:${roomName}`).emit("live:moderation-update", payload);
     });
 
     socket.on("disconnect", () => {
