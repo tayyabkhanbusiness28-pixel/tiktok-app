@@ -25,9 +25,13 @@ export async function POST(req) {
 
     await connectDB();
 
-    const user = await User.findOne({ email: parsed.data.email.toLowerCase() }).select("+passwordHash");
+    const email = parsed.data.email.trim().toLowerCase();
+    const user = await User.findOne({ email }).select("+passwordHash");
     if (!user || !user.passwordHash) {
-      return NextResponse.json({ error: "Invalid credentials" }, { status: 401 });
+      return NextResponse.json(
+        { error: "No account found with this email. Please sign up first." },
+        { status: 401 }
+      );
     }
 
     if (user.isBanned) {
@@ -36,7 +40,7 @@ export async function POST(req) {
 
     const valid = await bcrypt.compare(parsed.data.password, user.passwordHash);
     if (!valid) {
-      return NextResponse.json({ error: "Invalid credentials" }, { status: 401 });
+      return NextResponse.json({ error: "Incorrect password. Please try again." }, { status: 401 });
     }
 
     user.isOnline = true;
