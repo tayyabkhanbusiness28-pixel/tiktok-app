@@ -16,6 +16,7 @@ import {
   Check,
   BadgeCheck,
   Languages,
+  Repeat2,
 } from "lucide-react";
 import { cn, formatCompactNumber, getInitials, isImageUrl } from "@/lib/utils";
 import { useAppStore } from "@/store/useAppStore";
@@ -45,6 +46,18 @@ export default function VideoCard({ video, isActive, shouldPreload, onEnded }) {
   const [hearts, setHearts] = useState([]);
   const [showTranslated, setShowTranslated] = useState(false);
   const [hasError, setHasError] = useState(false);
+  const [repostedBy, setRepostedBy] = useState(Array.isArray(video.repostedBy) ? video.repostedBy : []);
+
+  // Listen for live repost updates from ShareModal
+  useEffect(() => {
+    function onRepost(e) {
+      if (e.detail && String(e.detail.videoId) === String(video._id)) {
+        setRepostedBy(e.detail.repostedBy || []);
+      }
+    }
+    window.addEventListener("vibesphere:repost", onRepost);
+    return () => window.removeEventListener("vibesphere:repost", onRepost);
+  }, [video._id]);
 
   const isImagePost = isImageUrl(video.videoUrl) && !video.hlsUrl;
 
@@ -445,6 +458,36 @@ export default function VideoCard({ video, isActive, shouldPreload, onEnded }) {
 
         {/* Bottom creator & caption overlay */}
         <div className="absolute left-3 right-16 bottom-20 md:bottom-5 z-20 space-y-1.5">
+          {/* Reposted badge right above @username — visible to everyone */}
+          {repostedBy.length > 0 && (() => {
+            const latest = repostedBy[repostedBy.length - 1];
+            const isMe = user && String(latest?.user) === String(user._id);
+            const others = repostedBy.length - 1;
+            const label = isMe
+              ? others > 0
+                ? `You and ${others} ${others === 1 ? "other" : "others"} reposted`
+                : "You reposted"
+              : others > 0
+              ? `@${latest?.username || "user"} and ${others} ${others === 1 ? "other" : "others"} reposted`
+              : `@${latest?.username || "user"} reposted`;
+
+            return (
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/55 backdrop-blur-md border border-white/15 max-w-full">
+                {latest?.avatar ? (
+                  <img
+                    src={latest.avatar}
+                    alt=""
+                    className="h-4 w-4 rounded-full object-cover shrink-0"
+                  />
+                ) : (
+                  <Repeat2 className="h-3.5 w-3.5 text-[#facc15] shrink-0" />
+                )}
+                <Repeat2 className="h-3 w-3 text-[#facc15] shrink-0" />
+                <span className="text-[11px] font-semibold text-white truncate">{label}</span>
+              </div>
+            );
+          })()}
+
           <div className="flex items-center gap-1.5">
             <Link
               href={`/profile/${author.username}`}
