@@ -326,18 +326,6 @@ export default function VideoCard({ video, isActive, shouldPreload, onEnded }) {
           </div>
         ))}
 
-        {/* Top right mute button */}
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            toggleMuted();
-          }}
-          className="absolute top-16 md:top-4 right-3 z-20 h-9 w-9 rounded-full bg-black/45 backdrop-blur-md flex items-center justify-center text-white hover:bg-black/70 transition-colors cursor-pointer"
-          aria-label={isMuted ? "Unmute" : "Mute"}
-        >
-          {isMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-        </button>
-
         {/* Right-side vertical interaction rail */}
         <div className="absolute right-2.5 bottom-20 md:bottom-6 z-20 flex flex-col items-center gap-4">
           {/* Creator avatar + follow button */}

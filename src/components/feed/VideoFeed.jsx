@@ -103,15 +103,9 @@ export default function VideoFeed({ feedType = "for-you", initialTab }) {
 
   return (
     <div className="relative h-screen w-full bg-black overflow-hidden">
-      {/* Top immersive overlay tabs matching TikTok reference */}
+      {/* Top immersive overlay tabs */}
       <header className="absolute top-0 left-0 right-0 z-30 flex items-center justify-between px-4 pt-3 pb-2 pointer-events-none">
-        <Link
-          href="/live"
-          className="pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-black/45 backdrop-blur-md border border-white/10 text-xs font-bold text-white hover:bg-black/70 transition-colors"
-        >
-          <Radio className="h-3.5 w-3.5 text-[#FE2C55] animate-live-pulse" />
-          LIVE
-        </Link>
+        <div className="w-9" />
 
         <div className="pointer-events-auto flex items-center gap-5 bg-black/35 backdrop-blur-md px-4 py-1.5 rounded-full border border-white/10">
           {[

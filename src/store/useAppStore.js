@@ -5,7 +5,7 @@ import { create } from "zustand";
 export const useAppStore = create((set) => ({
   user: null,
   authChecked: false,
-  isMuted: true,
+  isMuted: false,
   activeVideoId: null,
   activeTab: "for-you",
   unreadNotifications: 0,
