@@ -75,21 +75,30 @@ export default function ShareModal() {
         body: JSON.stringify({ participantId: friend._id }),
       });
       const convData = await convRes.json();
-      if (convData?.conversation?._id) {
-        await fetch("/api/messages", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            conversationId: convData.conversation._id,
-            text: `Check out this post: ${shareUrl}`,
-          }),
-        });
+      if (!convRes.ok || !convData?.conversation?._id) {
+        throw new Error(convData.error || "Could not open chat");
       }
+
+      const msgRes = await fetch("/api/messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          conversationId: convData.conversation._id,
+          type: "video",
+          text: `${video.caption || "Shared a video"}\n${shareUrl}`,
+          mediaUrl: video.thumbnailUrl || video.videoUrl || "",
+        }),
+      });
+      const msgData = await msgRes.json();
+      if (!msgRes.ok) {
+        throw new Error(msgData.error || "Could not send message");
+      }
+
       await recordShare();
-      toast.success(`Sent to @${friend.username}`);
+      toast.success(`Video sent to @${friend.username}'s inbox!`);
       closeShare();
-    } catch {
-      toast.error("Could not send to friend");
+    } catch (err) {
+      toast.error(err.message || "Could not send to friend");
     }
   }
 
@@ -300,7 +309,7 @@ export default function ShareModal() {
             type="button"
             onClick={() => {
               closeShare();
-              router.push("/inbox");
+              router.push(`/inbox?share=${encodeURIComponent(video._id)}`);
             }}
             className="flex flex-col items-center gap-1.5 group cursor-pointer"
           >

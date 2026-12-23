@@ -2,11 +2,16 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { MessageCircle, Send, Phone, Video, Lock } from "lucide-react";
+import { MessageCircle, Send, Phone, Video, Lock, Play } from "lucide-react";
 import AppShell from "@/components/layout/AppShell";
 import { useAppStore } from "@/store/useAppStore";
-import { getInitials } from "@/lib/utils";
+import { getInitials, isImageUrl } from "@/lib/utils";
 import { toast } from "sonner";
+
+function extractVideoId(text = "") {
+  const match = String(text).match(/[?&]video=([a-fA-F0-9]{24})/);
+  return match ? match[1] : null;
+}
 
 export default function InboxPage() {
   const user = useAppStore((s) => s.user);
@@ -15,6 +20,20 @@ export default function InboxPage() {
   const [messages, setMessages] = useState([]);
   const [text, setText] = useState("");
   const [loading, setLoading] = useState(true);
+  const [pendingShareVideo, setPendingShareVideo] = useState(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const shareId = new URLSearchParams(window.location.search).get("share");
+    if (shareId) {
+      fetch(`/api/videos/${encodeURIComponent(shareId)}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d?.video) setPendingShareVideo(d.video);
+        })
+        .catch(() => {});
+    }
+  }, []);
 
   useEffect(() => {
     if (!user) {
@@ -40,17 +59,34 @@ export default function InboxPage() {
 
   async function handleSend(e) {
     e.preventDefault();
-    if (!text.trim() || !selected) return;
+    if (!selected) return;
+    if (!text.trim() && !pendingShareVideo) return;
     try {
+      const shareUrl = pendingShareVideo
+        ? `${window.location.origin}/for-you?video=${pendingShareVideo._id}`
+        : "";
+      const payload = pendingShareVideo
+        ? {
+            conversationId: selected._id,
+            type: "video",
+            text: `${text.trim() || pendingShareVideo.caption || "Shared a video"}\n${shareUrl}`,
+            mediaUrl: pendingShareVideo.thumbnailUrl || pendingShareVideo.videoUrl || "",
+          }
+        : { conversationId: selected._id, text: text.trim() };
+
       const res = await fetch("/api/messages", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ conversationId: selected._id, text: text.trim() }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to send");
       setMessages((prev) => [...prev, data.message]);
       setText("");
+      if (pendingShareVideo) {
+        setPendingShareVideo(null);
+        toast.success("Video shared!");
+      }
     } catch (err) {
       toast.error(err.message);
     }
@@ -152,19 +188,66 @@ export default function InboxPage() {
                   <div className="flex-1 overflow-y-auto custom-scrollbar p-5 space-y-3">
                     {messages.map((m) => {
                       const mine = String(m.sender?._id || m.sender) === String(user._id);
+                      const sharedVideoId = extractVideoId(m.text);
+                      const isVideoMsg = m.type === "video" || Boolean(sharedVideoId);
+                      const captionText = String(m.text || "").split("\n")[0];
+
                       return (
                         <div key={m._id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
-                          <div
-                            className={`max-w-[70%] px-4 py-2.5 rounded-2xl text-sm ${
-                              mine ? "bg-[#FE2C55] text-white" : "bg-[#191919] text-zinc-100"
-                            }`}
-                          >
-                            {m.text}
-                          </div>
+                          {isVideoMsg && sharedVideoId ? (
+                            <Link
+                              href={`/for-you?video=${sharedVideoId}`}
+                              className={`block max-w-[240px] rounded-2xl overflow-hidden border border-white/10 hover:border-[#25F4EE] transition-colors ${
+                                mine ? "bg-[#1f1f22]" : "bg-[#191919]"
+                              }`}
+                            >
+                              {m.mediaUrl ? (
+                                <div className="relative aspect-[9/12] bg-black">
+                                  {isImageUrl(m.mediaUrl) ? (
+                                    <img src={m.mediaUrl} alt="" className="h-full w-full object-cover" />
+                                  ) : (
+                                    <video src={m.mediaUrl} muted playsInline preload="metadata" className="h-full w-full object-cover" />
+                                  )}
+                                  <div className="absolute inset-0 bg-black/20 flex items-center justify-center">
+                                    <div className="h-10 w-10 rounded-full bg-black/60 backdrop-blur-sm flex items-center justify-center">
+                                      <Play className="h-5 w-5 text-white fill-white ml-0.5" />
+                                    </div>
+                                  </div>
+                                </div>
+                              ) : null}
+                              <div className="p-2.5 space-y-1">
+                                <p className="text-xs text-white font-semibold line-clamp-2">{captionText}</p>
+                                <p className="text-[11px] text-[#25F4EE] font-semibold">Tap to watch video →</p>
+                              </div>
+                            </Link>
+                          ) : (
+                            <div
+                              className={`max-w-[70%] px-4 py-2.5 rounded-2xl text-sm whitespace-pre-wrap ${
+                                mine ? "bg-[#FE2C55] text-white" : "bg-[#191919] text-zinc-100"
+                              }`}
+                            >
+                              {m.text}
+                            </div>
+                          )}
                         </div>
                       );
                     })}
                   </div>
+
+                  {pendingShareVideo && (
+                    <div className="mx-3 mb-1 px-3 py-2 rounded-xl bg-[#191919] border border-[#25F4EE]/40 flex items-center justify-between gap-3">
+                      <p className="text-xs text-zinc-200 truncate">
+                        Sharing video: <strong className="text-white">{pendingShareVideo.caption}</strong>
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setPendingShareVideo(null)}
+                        className="text-xs text-[#FE2C55] font-semibold shrink-0 cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  )}
 
                   <form onSubmit={handleSend} className="p-3 border-t border-white/10 flex items-center gap-2">
                     <input
