@@ -162,9 +162,28 @@ export default function ShareModal() {
           <button
             type="button"
             onClick={async () => {
-              await recordShare();
-              toast.success("Reposted to your followers!");
-              closeShare();
+              if (!user) {
+                toast.info("Log in to repost videos");
+                return;
+              }
+              try {
+                const res = await fetch(`/api/videos/${video._id}/repost`, { method: "POST" });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || "Could not repost");
+                window.dispatchEvent(
+                  new CustomEvent("vibesphere:repost", {
+                    detail: {
+                      videoId: String(video._id),
+                      repostedBy: data.repostedBy || [],
+                      repostsCount: data.repostsCount || 0,
+                    },
+                  })
+                );
+                toast.success(data.reposted ? `Reposted by @${user.username}` : "Repost removed");
+                closeShare();
+              } catch (err) {
+                toast.error(err.message);
+              }
             }}
             className="flex flex-col items-center gap-1.5 group cursor-pointer"
           >
