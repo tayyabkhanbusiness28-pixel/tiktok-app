@@ -16,7 +16,6 @@ import {
   Check,
   BadgeCheck,
   Languages,
-  Repeat2,
 } from "lucide-react";
 import { cn, formatCompactNumber, getInitials, isImageUrl } from "@/lib/utils";
 import { useAppStore } from "@/store/useAppStore";
@@ -46,18 +45,6 @@ export default function VideoCard({ video, isActive, shouldPreload, onEnded }) {
   const [hearts, setHearts] = useState([]);
   const [showTranslated, setShowTranslated] = useState(false);
   const [hasError, setHasError] = useState(false);
-  const [repostedBy, setRepostedBy] = useState(Array.isArray(video.repostedBy) ? video.repostedBy : []);
-
-  // Listen for instant repost updates from ShareModal
-  useEffect(() => {
-    function handleRepostEvent(e) {
-      if (String(e.detail?.videoId) === String(video._id)) {
-        setRepostedBy(e.detail.repostedBy || []);
-      }
-    }
-    window.addEventListener("vibesphere:repost", handleRepostEvent);
-    return () => window.removeEventListener("vibesphere:repost", handleRepostEvent);
-  }, [video._id]);
 
   const isImagePost = isImageUrl(video.videoUrl) && !video.hlsUrl;
 
@@ -458,18 +445,6 @@ export default function VideoCard({ video, isActive, shouldPreload, onEnded }) {
 
         {/* Bottom creator & caption overlay */}
         <div className="absolute left-3 right-16 bottom-20 md:bottom-5 z-20 space-y-1.5">
-          {repostedBy.length > 0 && (
-            <Link
-              href={`/profile/${repostedBy[0].username}`}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/55 backdrop-blur-md border border-[#facc15]/40 text-[11px] font-semibold text-white hover:bg-black/75 transition-colors mb-0.5"
-            >
-              <Repeat2 className="h-3.5 w-3.5 text-[#facc15]" />
-              <span>
-                @{repostedBy[0].username} reposted
-                {repostedBy.length > 1 ? ` +${repostedBy.length - 1}` : ""}
-              </span>
-            </Link>
-          )}
           <div className="flex items-center gap-1.5">
             <Link
               href={`/profile/${author.username}`}

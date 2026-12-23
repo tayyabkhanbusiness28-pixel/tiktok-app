@@ -43,18 +43,6 @@ const VideoSchema = new mongoose.Schema(
     commentsCount: { type: Number, default: 0, min: 0 },
     sharesCount: { type: Number, default: 0, min: 0 },
     bookmarksCount: { type: Number, default: 0, min: 0 },
-    repostsCount: { type: Number, default: 0, min: 0 },
-    repostedBy: {
-      type: [
-        {
-          user: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
-          username: String,
-          avatar: String,
-          createdAt: { type: Date, default: Date.now },
-        },
-      ],
-      default: [],
-    },
     completionRate: { type: Number, default: 0.5, min: 0, max: 1 },
     watchTimeSeconds: { type: Number, default: 0, min: 0 },
     overlays: {
