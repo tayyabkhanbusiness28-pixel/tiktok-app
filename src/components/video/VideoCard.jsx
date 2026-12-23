@@ -458,32 +458,54 @@ export default function VideoCard({ video, isActive, shouldPreload, onEnded }) {
 
         {/* Bottom creator & caption overlay */}
         <div className="absolute left-3 right-16 bottom-20 md:bottom-5 z-20 space-y-1.5">
-          {/* Reposted badge right above @username — visible to everyone */}
+          {/* TikTok-style Repost badge right above @username — visible to everyone */}
           {repostedBy.length > 0 && (() => {
             const latest = repostedBy[repostedBy.length - 1];
             const isMe = user && String(latest?.user) === String(user._id);
             const others = repostedBy.length - 1;
-            const label = isMe
-              ? others > 0
-                ? `You and ${others} ${others === 1 ? "other" : "others"} reposted`
-                : "You reposted"
-              : others > 0
-              ? `@${latest?.username || "user"} and ${others} ${others === 1 ? "other" : "others"} reposted`
-              : `@${latest?.username || "user"} reposted`;
+            const text =
+              others > 0
+                ? `${isMe ? "You" : `@${latest?.username || "user"}`} +${others}`
+                : "Repost";
 
             return (
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/55 backdrop-blur-md border border-white/15 max-w-full">
-                {latest?.avatar ? (
-                  <img
-                    src={latest.avatar}
-                    alt=""
-                    className="h-4 w-4 rounded-full object-cover shrink-0"
-                  />
-                ) : (
-                  <Repeat2 className="h-3.5 w-3.5 text-[#facc15] shrink-0" />
-                )}
-                <Repeat2 className="h-3 w-3 text-[#facc15] shrink-0" />
-                <span className="text-[11px] font-semibold text-white truncate">{label}</span>
+              <div className="flex items-center gap-2">
+                <div className="h-8 w-8 rounded-full overflow-hidden border border-white/25 bg-[#191919] shrink-0 flex items-center justify-center text-[10px] font-bold text-white shadow-md">
+                  {latest?.avatar ? (
+                    <img
+                      src={latest.avatar}
+                      alt={latest.username || "Reposter"}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    getInitials(latest?.username || "R")
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={async (e) => {
+                    e.stopPropagation();
+                    if (!user) {
+                      toast.info("Log in to repost videos");
+                      return;
+                    }
+                    try {
+                      const res = await fetch(`/api/videos/${video._id}/repost`, { method: "POST" });
+                      const data = await res.json();
+                      if (!res.ok) throw new Error(data.error || "Could not update repost");
+                      setRepostedBy(data.repostedBy || []);
+                      toast.success(data.reposted ? "Reposted!" : "Repost removed");
+                    } catch (err) {
+                      toast.error(err.message);
+                    }
+                  }}
+                  title={isMe ? "Tap to remove your repost" : `Reposted by @${latest?.username || "user"}`}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-md text-xs font-bold text-white shadow-md transition-colors cursor-pointer"
+                >
+                  <Repeat2 className="h-4 w-4 text-white stroke-[2.25]" />
+                  <span>{text}</span>
+                </button>
               </div>
             );
           })()}
