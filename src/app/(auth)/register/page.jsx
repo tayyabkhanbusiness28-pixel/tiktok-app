@@ -24,7 +24,10 @@ export default function RegisterPage() {
         body: JSON.stringify(form),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Registration failed");
+      if (!res.ok) {
+        const firstDetail = data.details ? Object.values(data.details).flat()[0] : null;
+        throw new Error(data.error && data.error !== "Invalid input" ? data.error : firstDetail || data.error || "Registration failed");
+      }
       setUser(data.user);
       toast.success("Account created! Welcome to VibeSphere.");
       router.push("/for-you");

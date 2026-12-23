@@ -19,10 +19,27 @@ export async function POST(req) {
     }
 
     const body = await req.json();
-    const parsed = registerSchema.safeParse(body);
+    const normalizedBody = {
+      name: String(body?.name || "").trim(),
+      username: String(body?.username || "")
+        .trim()
+        .toLowerCase()
+        .replace(/\s+/g, ".")
+        .replace(/[^a-z0-9_.]/g, ""),
+      email: String(body?.email || "").trim().toLowerCase(),
+      password: String(body?.password || ""),
+    };
+
+    const parsed = registerSchema.safeParse(normalizedBody);
     if (!parsed.success) {
+      const fields = parsed.error.flatten().fieldErrors;
+      const messages = [];
+      if (fields.name) messages.push("Display name must be at least 2 characters");
+      if (fields.username) messages.push("Username must be 3-30 characters (letters, numbers, . or _)");
+      if (fields.email) messages.push("Please enter a valid email address");
+      if (fields.password) messages.push("Password must be at least 8 characters");
       return NextResponse.json(
-        { error: "Invalid input", details: parsed.error.flatten().fieldErrors },
+        { error: messages[0] || "Invalid input", details: fields },
         { status: 400 }
       );
     }
