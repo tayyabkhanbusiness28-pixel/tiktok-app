@@ -5,12 +5,13 @@ import {
   LiveKitRoom,
   RoomAudioRenderer,
   VideoTrack,
+  useConnectionState,
   useLocalParticipant,
   useParticipants,
   useTracks,
 } from "@livekit/components-react";
 import "@livekit/components-styles";
-import { Track } from "livekit-client";
+import { ConnectionState, Track } from "livekit-client";
 import {
   X,
   Radio,
@@ -48,6 +49,7 @@ function LiveVideoStage({ stream, isHost }) {
     onlySubscribed: false,
   });
   const participants = useParticipants();
+  const connectionState = useConnectionState();
 
   if (tracks.length === 0) {
     return (
@@ -56,10 +58,14 @@ function LiveVideoStage({ stream, isHost }) {
           <Radio className="h-10 w-10 text-[#FE2C55] animate-live-pulse" />
         </div>
         <p className="text-sm font-bold text-white">
-          {isHost ? "Publishing camera to LiveKit..." : "Connected — waiting for host video"}
+          {connectionState === ConnectionState.Connecting
+            ? "Connecting to LiveKit Cloud..."
+            : isHost
+            ? "Publishing camera to LiveKit..."
+            : "Connected — waiting for host video"}
         </p>
         <p className="text-xs text-zinc-400 mt-1">
-          {participants.length} participant{participants.length === 1 ? "" : "s"} in room
+          Status: {connectionState} • {participants.length} participant{participants.length === 1 ? "" : "s"}
         </p>
       </div>
     );
@@ -88,14 +94,27 @@ function LiveVideoStage({ stream, isHost }) {
 
 function HostMediaControls({ onEnd }) {
   const { localParticipant } = useLocalParticipant();
-  const [micOn, setMicOn] = useState(true);
+  const [micOn, setMicOn] = useState(false);
   const [camOn, setCamOn] = useState(true);
+
+  // Gracefully attempt to enable mic without blocking camera if no mic exists
+  useEffect(() => {
+    if (!localParticipant) return;
+    localParticipant
+      .setMicrophoneEnabled(true)
+      .then(() => setMicOn(true))
+      .catch(() => setMicOn(false));
+  }, [localParticipant]);
 
   async function toggleMic() {
     if (!localParticipant) return;
     const next = !micOn;
-    await localParticipant.setMicrophoneEnabled(next);
-    setMicOn(next);
+    try {
+      await localParticipant.setMicrophoneEnabled(next);
+      setMicOn(next);
+    } catch {
+      toast.error("Microphone unavailable");
+    }
   }
 
   async function toggleCam() {
@@ -580,8 +599,17 @@ LIVEKIT_API_SECRET=...`}
           serverUrl={livekitConfig.url}
           token={livekitConfig.token}
           connect
-          audio={Boolean(livekitConfig.isHost || livekitConfig.isGuest)}
+          audio={false}
           video={Boolean(livekitConfig.isHost || livekitConfig.isGuest)}
+          onConnected={async () => {
+            toast.success("Connected to LiveKit room!");
+          }}
+          onError={(err) => {
+            setConnError(err?.message || "Failed to connect to LiveKit Cloud");
+          }}
+          onMediaDeviceFailure={(failure) => {
+            toast.error(`Camera/mic error: ${failure}`);
+          }}
           onDisconnected={() => {
             if (!isHost) onClose();
           }}
