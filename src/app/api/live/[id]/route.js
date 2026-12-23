@@ -67,6 +67,28 @@ export async function POST(req, { params }) {
     const { user, error } = await requireAuth();
     if (error) return error;
 
+    if (action === "frame") {
+      if (String(stream.host) !== String(user._id)) {
+        return NextResponse.json({ error: "Only host can publish frames" }, { status: 403 });
+      }
+      const frame = typeof body.frame === "string" ? body.frame : "";
+      if (!frame.startsWith("data:image/") || frame.length > 350_000) {
+        return NextResponse.json({ error: "Invalid frame payload" }, { status: 400 });
+      }
+      const updateSet = {
+        latestFrame: frame,
+        frameUpdatedAt: new Date(),
+      };
+      if (!stream.thumbnailUrl) {
+        updateSet.thumbnailUrl = frame;
+      }
+      await LiveStream.collection.findOneAndUpdate(
+        { _id: stream._id },
+        { $set: updateSet }
+      );
+      return NextResponse.json({ ok: true });
+    }
+
     if (action === "comment") {
       const clean = String(text || "").trim().slice(0, 240);
       if (!clean) return NextResponse.json({ error: "Comment cannot be empty" }, { status: 400 });

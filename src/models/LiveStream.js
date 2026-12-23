@@ -17,6 +17,8 @@ const LiveStreamSchema = new mongoose.Schema(
     peakViewers: { type: Number, default: 1, min: 0 },
     likesCount: { type: Number, default: 0, min: 0 },
     giftsValueCoins: { type: Number, default: 0, min: 0 },
+    latestFrame: { type: String, default: "" },
+    frameUpdatedAt: { type: Date, default: null },
     comments: {
       type: [
         {

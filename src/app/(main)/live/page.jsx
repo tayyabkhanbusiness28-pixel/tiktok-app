@@ -35,6 +35,7 @@ export default function LivePage() {
   const user = useAppStore((s) => s.user);
   const setUser = useAppStore((s) => s.setUser);
   const chatEndRef = useRef(null);
+  const hostWebcamRef = useRef(null);
 
   const [streams, setStreams] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -66,7 +67,7 @@ export default function LivePage() {
     loadStreams();
   }, []);
 
-  // Poll active stream comments, viewer count, likes & gifts every 2.5s
+  // Poll active stream comments, viewer count, likes, gifts & live video frame
   useEffect(() => {
     if (!activeStream?._id) return;
     let active = true;
@@ -85,6 +86,8 @@ export default function LivePage() {
                 likesCount: data.stream.likesCount,
                 giftsValueCoins: data.stream.giftsValueCoins,
                 status: data.stream.status,
+                latestFrame: data.stream.latestFrame || prev.latestFrame,
+                frameUpdatedAt: data.stream.frameUpdatedAt || prev.frameUpdatedAt,
               }
             : null
         );
@@ -93,12 +96,40 @@ export default function LivePage() {
     }
 
     sync();
-    const id = setInterval(sync, 2500);
+    const id = setInterval(sync, isHost ? 2500 : 1200);
     return () => {
       active = false;
       clearInterval(id);
     };
-  }, [activeStream?._id]);
+  }, [activeStream?._id, isHost]);
+
+  // Host: broadcast live compressed JPEG frames so viewers can watch immediately
+  // (works on localhost & Vercel even without LiveKit Cloud keys configured)
+  useEffect(() => {
+    if (!activeStream?._id || !isHost || !camOn) return;
+    let stopped = false;
+
+    async function pushFrame() {
+      if (stopped || !hostWebcamRef.current?.getScreenshot) return;
+      try {
+        const frame = hostWebcamRef.current.getScreenshot({ width: 360, height: 640 });
+        if (!frame || frame.length > 340_000) return;
+        await fetch(`/api/live/${activeStream._id}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "frame", frame }),
+        });
+      } catch {}
+    }
+
+    const initial = setTimeout(pushFrame, 900);
+    const id = setInterval(pushFrame, 1200);
+    return () => {
+      stopped = true;
+      clearTimeout(initial);
+      clearInterval(id);
+    };
+  }, [activeStream?._id, isHost, camOn]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -357,8 +388,15 @@ export default function LivePage() {
               <div className="absolute inset-0 bg-zinc-950">
                 {isHost && camOn ? (
                   <SafeCamera
+                    webcamRef={hostWebcamRef}
                     audio={micOn}
                     facingMode="user"
+                    className="h-full w-full object-cover"
+                  />
+                ) : activeStream.latestFrame ? (
+                  <img
+                    src={activeStream.latestFrame}
+                    alt={activeStream.title}
                     className="h-full w-full object-cover"
                   />
                 ) : activeStream.thumbnailUrl ? (
